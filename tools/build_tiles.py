@@ -13,7 +13,8 @@ Tile file (gzip of):
   "AQT1", int64 run time (epoch s), u8 step hours, u8 steps, u8 pollutants, u8 rows, u8 cols,
   3 pad bytes, float32 first-row latitude, first-col longitude, row step, col step,
   then u8 codes [step][pollutant][row][col]: code = round(20*log2(1+c)), c in ug/m3, 255 = none.
-Pollutants: PM2.5, PM10, O3, NO2, SO2. The app picks the nearest cell; no location leaves the
+Pollutants: PM2.5, PM10, O3, NO2, SO2; European tiles add 7 pollen types (grains/m3):
+alder, birch, grass, hazel, mugwort, olive, ragweed. The app picks the nearest cell; no location leaves the
 phone except the tile it asks for.
 """
 import datetime as dt
@@ -31,6 +32,8 @@ import xarray as xr
 
 STEP_H = 3
 POLLUTANTS = ["pm25", "pm10", "o3", "no2", "so2"]
+# European tiles also carry pollen (grains/m3), after the pollutants, in this order.
+POLLEN = ["alder", "birch", "grass", "hazel", "mugwort", "olive", "ragweed"]
 ADS_URL = "https://ads.atmosphere.copernicus.eu/api"
 
 
@@ -60,7 +63,8 @@ def download(work, date):
         variable=["ozone", "nitrogen_dioxide", "sulphur_dioxide"], model_level=["137"],
         leadtime_hour=g_steps), f"{work}/global_ml.zip")
     retrieve(c, "cams-europe-air-quality-forecasts", dict(common,
-        variable=["particulate_matter_2.5um", "particulate_matter_10um", "ozone", "nitrogen_dioxide", "sulphur_dioxide"],
+        variable=["particulate_matter_2.5um", "particulate_matter_10um", "ozone", "nitrogen_dioxide", "sulphur_dioxide"]
+        + [p + "_pollen" for p in POLLEN],
         model=["ensemble"], level=["0"], leadtime_hour=e_steps), f"{work}/europe.zip")
 
 
@@ -138,7 +142,7 @@ def write_tiles(out, kind, size, run, fields, lat, lon):
                 continue
             dlat = float(lat[1] - lat[0])
             dlon = float(lon[1] - lon[0])
-            head = b"AQT1" + struct.pack("<qBBBBB3x4f", run, STEP_H, steps, len(POLLUTANTS), len(rows), len(cols),
+            head = b"AQT1" + struct.pack("<qBBBBB3x4f", run, STEP_H, steps, fields.shape[1], len(rows), len(cols),
                                          float(lat[rows[0]]), float(lon[cols[0]]), dlat, dlon)
             path = os.path.join(out, kind, str(a * size), f"{b * size}.gz")
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -171,11 +175,12 @@ def europe_fields(work):
     o3, _, _ = as_grid(find(e, "o3", "ozone"))
     no2, _, _ = as_grid(find(e, "no2", "nitrogen dioxide"))
     so2, _, _ = as_grid(find(e, "so2", "sulphur dioxide"))
-    return np.stack([pm25, pm10, o3, no2, so2], axis=1), lat, lon
+    pollen = [as_grid(find(e, p + " pollen", p))[0] for p in POLLEN]
+    return np.stack([pm25, pm10, o3, no2, so2] + pollen, axis=1), lat, lon
 
 
 def summary(name, f):
-    for i, p in enumerate(POLLUTANTS):
+    for i, p in enumerate((POLLUTANTS + POLLEN)[:f.shape[1]]):
         v = f[0, i]
         log(name, p, "min %.1f median %.1f max %.1f ug/m3" % (np.nanmin(v), np.nanmedian(v), np.nanmax(v)))
 
