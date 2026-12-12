@@ -1,0 +1,52 @@
+name: Air quality tiles
+
+# Every day: download the CAMS forecasts from Copernicus, build the tiles and publish them on Pages.
+on:
+  schedule:
+    - cron: "23 11 * * *"   # today's 00 UTC forecasts are normally out by then
+    - cron: "41 15 * * *"   # second try, in case the first one failed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "cdsapi>=0.7.5" xarray netCDF4 numpy
+      - name: Build tiles
+        env:
+          ADS_API_KEY: ${{ secrets.ADS_API_KEY }}
+        run: python tools/build_tiles.py site
+      - run: du -sh site && find site -type f | wc -l
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      # GitHub pauses scheduled workflows in repositories without commits for 60 days; keep this one on.
+      - name: Keep the schedule active
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/air.yml/enable"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
