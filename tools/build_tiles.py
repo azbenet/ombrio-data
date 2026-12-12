@@ -175,7 +175,9 @@ def europe_fields(work):
     o3, _, _ = as_grid(find(e, "o3", "ozone"))
     no2, _, _ = as_grid(find(e, "no2", "nitrogen dioxide"))
     so2, _, _ = as_grid(find(e, "so2", "sulphur dioxide"))
-    pollen = [as_grid(find(e, p + " pollen", p))[0] for p in POLLEN]
+    # CAMS short names: apg = alder pollen grains, bpg birch, gpg grass, hpg hazel, mpg mugwort, opg olive, rwpg ragweed.
+    codes = {"alder": "apg", "birch": "bpg", "grass": "gpg", "hazel": "hpg", "mugwort": "mpg", "olive": "opg", "ragweed": "rwpg"}
+    pollen = [as_grid(find(e, codes[p] + "_conc", p + " pollen"))[0] for p in POLLEN]
     return np.stack([pm25, pm10, o3, no2, so2] + pollen, axis=1), lat, lon
 
 
